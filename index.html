@@ -250,7 +250,8 @@ async function exportMp4(kind,scenes,audio,buffers){
   if(narration)output.addAudioTrack(narration);
   await output.start();
   try{
-    if(narration){
+    const writeAudio=async()=>{
+      if(!narration)return;
       const total=frameCounts.reduce((sum,count)=>sum+count,0);
       const mix=new OfflineAudioContext(1,total*1920,48000);
       let start=0;
@@ -260,7 +261,8 @@ async function exportMp4(kind,scenes,audio,buffers){
       });
       await narration.add(await mix.startRendering());
       narration.close();
-    }
+    };
+    const writeVideo=async()=>{
     let frame=0;
     for(let i=0;i<scenes.length;i++){
       for(let step=0;step<frameCounts[i];step++){
@@ -270,6 +272,8 @@ async function exportMp4(kind,scenes,audio,buffers){
       }
     }
     video.close();
+    };
+    await Promise.all([writeAudio(),writeVideo()]);
     await output.finalize();
     return new Blob([output.target.buffer],{type:'video/mp4'});
   }catch(error){
