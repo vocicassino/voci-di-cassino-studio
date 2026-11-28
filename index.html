@@ -177,7 +177,9 @@ async function createNeuralSpeech(context,scenes,voice){
     kokoroPromise=Promise.all([
       import('https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js'),
       import('https://cdn.jsdelivr.net/npm/phonemizer@1.2.1/dist/phonemizer.js')
-    ]).then(async ([{KokoroTTS},{phonemize}])=>({
+    ]).then(async ([{KokoroTTS,env},{phonemize}])=>{
+      env.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0-dev.20250409-89f8206ba4/dist/';
+      return {
       phonemize,
       tts:await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{
         dtype:'q8',device:'wasm',
@@ -187,7 +189,7 @@ async function createNeuralSpeech(context,scenes,voice){
           }
         }
       })
-    })).catch(error=>{kokoroPromise=null;throw error});
+    };}).catch(error=>{kokoroPromise=null;throw error});
   }
   const {tts,phonemize}=await kokoroPromise;
   const buffers=[];
@@ -333,6 +335,7 @@ async function make(useDraft){
     try{buffers=await createSpeech(audio,scenes,voice)}
     catch(error){
       if(voice.startsWith('it+'))throw error;
+      console.warn('Sintesi Kokoro:', error);
       usedLightVoice=true;
       status.textContent='Voce neurale non disponibile. Passo alla voce leggera…';
       buffers=await createSpeech(audio,scenes,voice==='if_sara'?'it+f3':'it+m3');
