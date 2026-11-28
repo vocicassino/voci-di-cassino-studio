@@ -1,222 +1,269 @@
-<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Voci di Cassino Studio</title>
-<style>*{box-sizing:border-box}body{background:#0c1422;color:#fff;font:16px system-ui;max-width:1100px;margin:auto;padding:20px}main{display:grid;gap:20px;grid-template-columns:1fr 1fr}section{background:#182437;border-radius:12px;padding:20px}label{display:block;margin-bottom:14px}input,select,textarea{display:block;width:100%;margin-top:6px;padding:9px;font:inherit;color:inherit;background:#0c1422;border:1px solid #738097;border-radius:6px}button{padding:11px;background:#ffd263;border:0;border-radius:7px;font-weight:bold}button:disabled{opacity:.5}canvas{width:100%;max-height:76vh;object-fit:contain}output{display:block;margin:10px 0}a{color:#ffd263}@media(max-width:700px){main{grid-template-columns:1fr}}header{margin:0 0 24px}header p{font-size:12px;font-weight:bold;letter-spacing:.18em;color:#ffd263;margin:0}header h1{margin:.25em 0 0}details{padding:12px;border:1px solid #51627b;border-radius:9px;margin:0 0 16px}summary{cursor:pointer;font-weight:bold}details p{line-height:1.45}button.secondary{background:#293d58;color:white}button{margin-bottom:4px}</style>
-<header><p>REDAZIONE DIGITALE</p><h1>Voci di Cassino Studio</h1></header><main><section><form id="form">
-<label>Titolo e testo dell’articolo<textarea id="article" rows="7" maxlength="12000" placeholder="Titolo sulla prima riga, testo sotto"></textarea></label><p><button id="prepare" type="button">Prepara copertina e reel</button></p><label>Strumento<select id="mode"><option value="cover">Copertina PNG</option><option value="animated">Copertina animata</option><option value="reel">Reel</option></select></label>
-<label>Foto reale<input id="photo" type="file" accept="image/*" required></label>
-<label>Rubrica<select id="category"><option>Cronaca</option><option>Segnalazioni</option><option>Cassino, un tema al giorno</option><option>TG Voci di Cassino</option></select></label>
-<div id="cover"><label>Formato<select id="format"><option value="1080,1350">4:5 · Facebook e Instagram</option><option value="1080,1920">9:16 · Verticale</option><option value="1920,1080">16:9 · Orizzontale</option></select></label><label>Titolo<textarea id="title" maxlength="160"></textarea></label><label>Sottotitolo<textarea id="subtitle" maxlength="240"></textarea></label></div>
-<div id="reel" hidden><label>Titoli, uno per riga<textarea id="titles" rows="5" maxlength="900"></textarea></label><label>Secondi per titolo senza audio<input id="seconds" type="number" min="2" max="12" value="4"></label><label>Bozza di narrazione<textarea id="narration" rows="5"></textarea></label><p><button id="listen" type="button">Ascolta la bozza</button> <button id="stopVoice" type="button">Ferma</button></p><p>Carica la traccia audio per includerla nel video. La lettura di anteprima resta nel browser.</p><label>Voce narrante registrata<input id="voice" type="file" accept="audio/*"></label><p>Per far leggere anche la chiusura, registra «Voci di Cassino» alla fine dell’audio.</p></div>
-<details><summary>Progetto e produzione assistita</summary><p>Salva i testi del progetto e allega il file JSON, la foto e gli eventuali filmati nella chat di Voci di Cassino. Puoi chiedere di rifinire i titoli, preparare la voce con HeyGen o creare un progetto Canva. Le foto e gli audio si selezionano di nuovo alla riapertura.</p>
-<button type="button" class="secondary" id="saveProject">Salva progetto JSON</button>
-<label>Apri progetto JSON<input type="file" id="openProject" accept=".json,application/json"></label></details><button type="submit" id="save">Esporta PNG</button><output id="status" aria-live="polite"></output><a id="download" hidden>Scarica il file</a></form></section><section aria-label="Anteprima"><canvas id="canvas"></canvas></section></main>
-<script>
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101a27">
+<title>Voci di Cassino Studio</title>
+<style>
+:root{color-scheme:dark;--ink:#101a27;--card:#182638;--line:#42546a;--gold:#ffce63;--muted:#bdcbd9}*{box-sizing:border-box}body{margin:0;background:var(--ink);color:#fff;font:16px system-ui,sans-serif}header,main{max-width:1160px;margin:auto;padding:24px}header{border-bottom:1px solid var(--line)}h1,h2,p{margin:0 0 12px}h1{font-size:clamp(1.8rem,5vw,3rem)}h2{font-size:1.15rem}.grid{display:grid;grid-template-columns:1.1fr .9fr;gap:20px}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}label{display:block;margin:0 0 14px}textarea,input,select{width:100%;margin-top:6px;padding:10px;background:var(--ink);border:1px solid #687a90;color:inherit;border-radius:7px;font:inherit}textarea{resize:vertical}button,a.result{border:0;border-radius:7px;background:var(--gold);color:#172235;padding:11px 14px;font:inherit;font-weight:750;display:inline-block;text-decoration:none;cursor:pointer}button.secondary{background:#2d4460;color:#fff}button:disabled{opacity:.5;cursor:default}small,p.note,output{color:var(--muted)}output{display:block;margin:12px 0;min-height:1.4em}details{padding:14px 0}summary{cursor:pointer}canvas{display:block;width:100%;max-height:65vh;object-fit:contain;background:#0c1420}.actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.scenes{display:grid;gap:10px;margin-top:12px}.scene{border:1px solid var(--line);padding:12px;border-radius:8px}.scene label:last-child{margin-bottom:0}progress{width:100%}[hidden]{display:none!important}@media(max-width:720px){.grid{grid-template-columns:1fr}header,main{padding:16px}}
+</style>
+</head>
+<body>
+<header><h1>Voci di Cassino Studio</h1><p class="note">Dall’articolo alla copertina animata e al reel narrato.</p></header>
+<main class="grid">
+<section class="card">
+<h2>Articolo e materiali</h2>
+<label>Articolo <textarea id="article" rows="8" maxlength="16000" placeholder="Incolla il titolo sulla prima riga e il testo sotto"></textarea></label>
+<label>Foto reale (facoltativa) <input id="photo" type="file" accept="image/*"><small>Senza foto, lo Studio usa una grafica tipografica.</small></label>
+<label>Credito della foto <input id="credit" maxlength="90" placeholder="Autore o provenienza"></label>
+<label>Rubrica <select id="category"><option>Cronaca</option><option>Segnalazioni</option><option>Cassino, un tema al giorno</option><option>TG Voci di Cassino</option></select></label>
+<div class="actions"><button id="make">Crea reel e copertina</button><button id="prepare" class="secondary">Prepara la bozza</button></div>
+<details id="editing"><summary>Rivedi titoli e voce</summary>
+<label>Titolo copertina<input id="headline" maxlength="130"></label>
+<label>Sottotitolo copertina<textarea id="subtitle" rows="2" maxlength="190"></textarea></label>
+<label>Voce italiana <select id="voice"><option value="it+m3">Maschile</option><option value="it+f3">Femminile</option></select></label>
+<div id="scenes" class="scenes"></div>
+<div class="actions"><button id="redo" class="secondary">Esporta la bozza rivista</button></div>
+</details>
+<progress id="progress" max="100" value="0" hidden></progress>
+<output id="status" aria-live="polite"></output>
+</section>
+<section class="card">
+<h2>Anteprima</h2>
+<div class="actions"><button id="showCover" class="secondary">Copertina</button><button id="showReel" class="secondary">Reel</button></div>
+<canvas id="canvas" width="720" height="900" aria-label="Anteprima grafica"></canvas>
+<div id="results" class="actions" aria-label="File esportati"></div>
+<p class="note">La voce sintetica viene generata nel browser. Foto e articolo restano sul dispositivo.</p>
+</section>
+</main>
+<script type="module">
 const el=id=>document.getElementById(id);
-const canvas=el('canvas'),ctx=canvas.getContext('2d'),form=el('form'),status=el('status'),link=el('download');
-let photo=null,busy=false,fileUrl,version=0;
-const isReel=()=>el('mode').value==='reel';
-const isAnimated=()=>el('mode').value==='animated';
-const titles=()=>el('titles').value.split(/\n/).map(line=>line.trim()).filter(Boolean);
-function block(text,size,weight,width,height){
-  while(size>=6){
-    ctx.font=weight+' '+size+'px system-ui';
-    const rows=[];
-    for(const paragraph of text.split('\n')){
-      let row='';
-      for(const word of paragraph.trim().split(/\s+/)){
-        const next=[row,word].filter(Boolean).join(' ');
-        if(ctx.measureText(next).width<=width){row=next;continue;}
-        if(row)rows.push(row);
-        row='';
-        for(const char of word){
-          if(ctx.measureText(row+char).width>width){rows.push(row);row='';}
-          row+=char;
-        }
-      }
-      if(row)rows.push(row);
+const canvas=el('canvas'),ctx=canvas.getContext('2d',{alpha:false});
+const status=el('status'),progress=el('progress');
+let photo=null,photoTask=Promise.resolve(),draft=null,busy=false,current='cover';
+let resultUrls=[],enginePromise;
+const closing='Voci di Cassino';
+const engineUrl='https://cdn.jsdelivr.net/npm/espeak-ng@1.0.2/dist/';
+const clip=(text,limit)=>{
+  if(text.length<=limit)return text;
+  const head=text.slice(0,limit-1), space=head.lastIndexOf(' ');
+  return (space>limit*.7?head.slice(0,space):head)+'…';
+};
+function prepareArticle(source){
+  const lines=source.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  if(!lines.length)return null;
+  const heading=lines.length>1&&lines[0].length<150?lines.shift():null;
+  const body=lines.join(' ').replace(/https?:\/\/\S+/g,'').trim();
+  const sentences=[...new Intl.Segmenter('it',{granularity:'sentence'}).segment(body)]
+    .map(x=>x.segment.trim()).filter(s=>s.length>4&&!/^Voci di Cassino[.!]?$/i.test(s));
+  const title=heading||sentences.shift()||lines[0];
+  const detail=sentences.filter(s=>s.replace(/[.!?]$/,'')!==title.replace(/[.!?]$/,'')).slice(0,5);
+  return {title:clip(title,110),subtitle:clip(detail[0]||'',160),
+    scenes:[title,...detail].map((line,i)=>({title:clip(line,i?86:110),speech:clip(line,230)}))};
+}
+function prepare(){
+  draft=prepareArticle(el('article').value);
+  if(!draft)throw Error('Incolla un articolo prima di continuare.');
+  el('headline').value=draft.title;el('subtitle').value=draft.subtitle;
+  el('scenes').replaceChildren(...draft.scenes.map((scene,i)=>{
+    const panel=document.createElement('div');panel.className='scene';
+    for(const [key,label,max] of [['title','Titolo',110],['speech','Da leggere',260]]){
+      const wrapper=document.createElement('label');
+      wrapper.textContent=label+' '+(i+1);
+      const field=document.createElement('textarea');field.rows=2;field.maxLength=max;field.value=scene[key];
+      field.addEventListener('input',()=>{scene[key]=field.value;preview()});
+      wrapper.append(field);panel.append(wrapper);
     }
-    if(rows.length*size*1.18<=height)return {rows,size,weight,height:rows.length*size*1.18};
-    size*=.9;
+    return panel;
+  }));
+  preview();
+}
+function layout(text,size,weight,width,maxHeight){
+  while(size>=10){
+    ctx.font=weight+' '+size+'px system-ui';
+    const rows=[];let row='';
+    for(const word of text.trim().split(/\s+/).filter(Boolean)){
+      const next=row?row+' '+word:word;
+      if(ctx.measureText(next).width<=width){row=next;continue}
+      if(row)rows.push(row);row='';
+      for(const ch of word){
+        if(ctx.measureText(row+ch).width>width){rows.push(row);row=''}
+        row+=ch;
+      }
+    }
+    if(row)rows.push(row);
+    const height=rows.length*size*1.13;
+    if(height<=maxHeight)return {rows,size,weight,height};
+    size*=.91;
   }
-  return {rows:[],size:6,weight,height:0};
+  return {rows:[],size:10,weight,height:0};
 }
-function paint(b,x,y,color){
-  ctx.font=b.weight+' '+b.size+'px system-ui';
-  ctx.textBaseline='top';ctx.fillStyle=color;
-  b.rows.forEach((row,i)=>ctx.fillText(row,x,y+i*b.size*1.18));
+function text(block,x,y,color){
+  ctx.fillStyle=color;ctx.textBaseline='top';ctx.font=block.weight+' '+block.size+'px system-ui';
+  block.rows.forEach((row,i)=>ctx.fillText(row,x,y+i*block.size*1.13));
 }
-function draw(scene,opacity=1,closing=false){
-  const w=canvas.width,h=canvas.height,x=w*.1,width=w*.8,gap=w*.018;
-  ctx.fillStyle='#172840';ctx.fillRect(0,0,w,h);
+function draw(kind,scene,fraction=1){
+  const w=canvas.width,h=canvas.height,m=w*.10,usable=w*.76;
+  const cover=kind==='cover',end=scene?.end;
+  ctx.globalAlpha=1;
+  ctx.fillStyle='#142638';ctx.fillRect(0,0,w,h);
   if(photo){
-    const k=Math.max(w/photo.width,h/photo.height);
-    ctx.drawImage(photo,(w-photo.width*k)/2,(h-photo.height*k)/2,photo.width*k,photo.height*k);
+    const z=Math.max(w/photo.width,h/photo.height)*(1+fraction*.025);
+    ctx.drawImage(photo,(w-photo.width*z)/2,(h-photo.height*z)/2,photo.width*z,photo.height*z);
+  }else{
+    const bg=ctx.createLinearGradient(0,0,w,h);
+    bg.addColorStop(0,'#21496c');bg.addColorStop(1,'#102030');
+    ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
+    ctx.strokeStyle='#ffffff16';ctx.lineWidth=2;
+    for(let i=0;i<8;i++){
+      ctx.beginPath();ctx.arc(w*.95,h*.21,w*(.32+i*.075+fraction*.02),0,Math.PI*2);ctx.stroke();
+    }
   }
   const fade=ctx.createLinearGradient(0,0,0,h);
-  fade.addColorStop(0,'#09132110');fade.addColorStop(.38,'#09132130');fade.addColorStop(1,'#091321ff');
+  fade.addColorStop(0,'#08132177');fade.addColorStop(.35,'#08132110');fade.addColorStop(.78,'#081321d9');fade.addColorStop(1,'#081321');
   ctx.fillStyle=fade;ctx.fillRect(0,0,w,h);
-  const headline=scene??(isReel()?titles()[0]:el('title').value);
-  const b=block(headline||'Il tuo titolo',Math.min(w*.085,h*.11),850,width,h*.32);
-  const s=block(isReel()?'':el('subtitle').value,w*.035,500,width,h*.12);
-  const k=block(closing?'':el('category').value.toUpperCase(),w*.026,750,width,h*.07);
-  let y=h*.81-b.height-s.height-k.height-gap*2;
-  ctx.globalAlpha=opacity;
-  y+=(1-opacity)*w*.025;
-  ctx.fillStyle='#ffd263';ctx.fillRect(x,y-gap,w*.09,w*.006);
-  paint(k,x,y,'#ffd263');y+=k.height+gap;
-  paint(b,x,y,'white');y+=b.height+gap;
-  paint(s,x,y,'#e7eef8');ctx.globalAlpha=1;
-  if(!closing)paint(block('VOCI DI CASSINO',w*.029,800,width,h*.07),x,h*.86,'#ffd263');
+  const label=layout(el('category').value.toUpperCase(),w*.029,750,usable,h*.09);
+  const headline=layout(scene?.title||(cover?el('headline').value:'')||'Il tuo articolo',w*(end?.089:.083),850,usable,h*.31);
+  const sub=layout(cover?el('subtitle').value:'',w*.035,520,usable,h*.12);
+  const reveal=Math.min(1,Math.max(0,fraction*5)),gap=w*.018;
+  let y=h*(cover?.81:.77)-headline.height-sub.height-label.height-gap*2+(1-reveal)*20;
+  ctx.globalAlpha=reveal;ctx.fillStyle='#ffce63';ctx.fillRect(m,y-gap,w*.095,w*.006);
+  if(!end){text(label,m,y,'#ffce63');y+=label.height+gap}
+  text(headline,m,y,'#fff');text(sub,m,y+headline.height+gap,'#e4edf6');
+  ctx.globalAlpha=1;
+  if(!end)text(layout(closing.toUpperCase(),w*.027,800,usable,40),m,h*.86,'#ffce63');
+  if(photo&&el('credit').value.trim())text(layout(el('credit').value,w*.019,500,usable,h*.05),m,h*.905,'#dce7f4');
 }
+function resize(kind){canvas.width=720;canvas.height=kind==='cover'?900:1280}
 function preview(){
   if(busy)return;
-  const reel=isReel();
-  el('cover').hidden=reel;el('reel').hidden=!reel;
-  el('save').textContent=reel?'Esporta reel':isAnimated()?'Esporta copertina animata':'Esporta PNG';
-  const [w,h]=reel?[720,1280]:el('format').value.split(',').map(Number);
-  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
-  draw();
+  resize(current);draw(current,current==='reel'?draft?.scenes[0]:null);
 }
-form.addEventListener('input',preview);
-el('photo').onchange=async()=>{
-  const id=++version,file=el('photo').files[0];
-  photo=null;preview();if(!file)return;
-  const url=URL.createObjectURL(file);
-  try{
-    const image=new Image();image.src=url;await image.decode();
-    if(id===version){photo=image;status.textContent='';preview();}
-  }catch{if(id===version)status.textContent='Foto illeggibile. Prova un JPG o PNG.';}
-  finally{URL.revokeObjectURL(url);}
+function show(kind){current=kind;preview()}
+el('showCover').onclick=()=>show('cover');
+el('showReel').onclick=()=>show('reel');
+for(const id of ['category','credit','headline','subtitle'])el(id).addEventListener('input',preview);
+el('photo').onchange=()=>{
+  const file=el('photo').files[0];photo=null;preview();
+  photoTask=(async()=>{
+    if(!file)return;
+    const url=URL.createObjectURL(file);
+    try{
+      const img=new Image();img.src=url;await img.decode();
+      if(el('photo').files[0]===file){photo=img;preview()}
+    }catch{status.textContent='Foto non leggibile. Prova un JPG o PNG.'}
+    finally{URL.revokeObjectURL(url)}
+  })();
 };
-function download(blob,name){
-  if(!blob?.size)throw Error('Il file esportato è vuoto.');
-  if(fileUrl)URL.revokeObjectURL(fileUrl);
-  fileUrl=URL.createObjectURL(blob);link.href=fileUrl;link.download=name;link.hidden=false;link.click();
+el('prepare').onclick=()=>{
+  try{prepare();el('editing').open=true;status.textContent='Bozza pronta da rivedere.'}
+  catch(error){status.textContent=error.message}
+};
+async function voiceEngine(){
+  if(!enginePromise){
+    enginePromise=Promise.all([
+      import(engineUrl+'espeak-ng.js'),
+      fetch(engineUrl+'espeak-ng.wasm').then(response=>{
+        if(!response.ok)throw Error('Impossibile caricare il motore vocale.');
+        return response.arrayBuffer();
+      })
+    ]).catch(error=>{enginePromise=null;throw error});
+  }
+  return enginePromise;
 }
-
-async function record(){
-  const animated=isAnimated();
-  const scenes=animated?[el('title').value.trim()].filter(Boolean):titles();
-  if(!scenes.length||scenes.length>12)throw Error('Inserisci da 1 a 12 titoli.');
-  if(!canvas.captureStream||!window.MediaRecorder)throw Error('Per esportare un reel, apri la pagina in Chrome aggiornato.');
-  const file=animated?null:el('voice').files[0];
-  let audio,stream,recorder,frame;
+async function createSpeech(context,scenes){
+  const [{default:ESpeak},wasmBinary]=await voiceEngine();
+  const buffers=[];
+  for(const scene of scenes){
+    const engine=await ESpeak({wasmBinary,arguments:['-v',el('voice').value,'-s','151','-w','voice.wav',scene.speech]});
+    const bytes=engine.FS.readFile('voice.wav');
+    buffers.push(await context.decodeAudioData(bytes.slice().buffer));
+  }
+  return buffers;
+}
+function addResult(blob,filename,label){
+  if(!blob.size)throw Error('Il file esportato è vuoto.');
+  const url=URL.createObjectURL(blob);resultUrls.push(url);
+  const link=document.createElement('a');link.href=url;link.download=filename;link.className='result';link.textContent=label;
+  el('results').append(link);
+}
+async function exportVideo(kind,scenes,audio,buffers){
+  resize(kind);
+  const stream=canvas.captureStream(30);
+  const frames=[];let total=0,frame,recorder;
+  const durations=scenes.map((_,i)=>buffers?Math.max(1.15,buffers[i].duration+.3):5);
   try{
-    let buffer,source;
-    if(file){
-      audio=new AudioContext();await audio.resume();
-      const bytes=await file.arrayBuffer();
-      buffer=await audio.decodeAudioData(bytes);
-      if(buffer.duration>120)throw Error('Usa una registrazione di massimo due minuti.');
-    }
-    const closing=animated?0:2;
-    const perScene=animated?5:buffer?(buffer.duration-closing)/scenes.length:Math.min(12,Math.max(2,Number(el('seconds').value)||4));
-    if(perScene<1)throw Error('La registrazione è troppo breve per questi titoli.');
-    const length=perScene*scenes.length+closing;
-    stream=canvas.captureStream(30);
-    if(buffer){
-      const dest=audio.createMediaStreamDestination();
-      source=audio.createBufferSource();source.buffer=buffer;source.connect(dest);
-      dest.stream.getAudioTracks().forEach(track=>stream.addTrack(track));
-    }
-    const mime=['video/mp4','video/webm;codecs=vp8,opus','video/webm'].find(type=>MediaRecorder.isTypeSupported(type));
-    recorder=new MediaRecorder(stream,mime?{mimeType:mime}:{});
-    const parts=[];
+    const dest=buffers?audio.createMediaStreamDestination():null;
+    if(dest)dest.stream.getAudioTracks().forEach(track=>stream.addTrack(track));
+    const mime=['video/mp4;codecs=avc1.42001f,mp4a.40.2','video/mp4','video/webm;codecs=vp8,opus','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));
+    recorder=new MediaRecorder(stream,{...(mime?{mimeType:mime}:{}),videoBitsPerSecond:3500000});
     const done=new Promise((resolve,reject)=>{
-      recorder.ondataavailable=e=>{if(e.data.size)parts.push(e.data);};
-      recorder.onerror=()=>reject(Error('Registrazione interrotta.'));
-      recorder.onstop=()=>resolve(new Blob(parts,{type:recorder.mimeType||parts[0]?.type}));
+      recorder.ondataavailable=e=>{if(e.data.size)frames.push(e.data)};
+      recorder.onstop=()=>resolve(new Blob(frames,{type:recorder.mimeType||frames[0]?.type}));
+      recorder.onerror=()=>reject(Error('La registrazione si è interrotta.'));
     });
-    draw(scenes[0],0);recorder.start();source?.start();
-    const start=performance.now();
-    function animate(now){
-      const t=(now-start)/1000,index=Math.floor(t/perScene);
-      const end=!animated&&index>=scenes.length;
-      draw(end?'Voci di Cassino':scenes[Math.min(index,scenes.length-1)],Math.min(1,(animated?t:end?t-perScene*scenes.length:t%perScene)*3),end);
-      status.textContent='Esportazione '+Math.min(100,Math.floor(t/length*100))+'%. Tieni aperta la scheda.';
-      if(t>=length)recorder.stop();else frame=requestAnimationFrame(animate);
-    }
+    draw(kind,scenes[0],0);recorder.start();
+    const start=performance.now(),audioStart=audio?.currentTime;
+    durations.forEach((duration,i)=>{
+      if(dest){
+        const source=audio.createBufferSource();source.buffer=buffers[i];source.connect(dest);source.start(audioStart+total+.05);
+      }
+      total+=duration;
+    });
+    const animate=now=>{
+      let elapsed=(now-start)/1000;
+      if(elapsed>=total){recorder.stop();return}
+      let i=0;
+      while(i<durations.length-1&&elapsed>=durations[i])elapsed-=durations[i++];
+      draw(kind,scenes[i],elapsed/durations[i]);
+      frame=requestAnimationFrame(animate);
+    };
     frame=requestAnimationFrame(animate);
-    const blob=await done;
-    download(blob,(animated?'voci-di-cassino-copertina.':'voci-di-cassino-reel.')+(blob.type.startsWith('video/mp4')?'mp4':'webm'));
+    return await done;
   }finally{
     cancelAnimationFrame(frame);
     if(recorder&&recorder.state!=='inactive')recorder.stop();
-    stream?.getTracks().forEach(track=>track.stop());
-    if(audio)await audio.close();
+    stream.getTracks().forEach(track=>track.stop());
   }
 }
-form.onsubmit=async event=>{
-  event.preventDefault();if(busy)return;
-  if(!photo){status.textContent='Aspetta il caricamento della foto.';return;}
-  if(!isReel()&&!el('title').value.trim()){status.textContent='Inserisci il titolo della copertina.';return;}
-  window.speechSynthesis?.cancel();busy=true;link.hidden=true;
-  const controls=[...form.querySelectorAll('input,textarea,select,button')];
-  controls.forEach(control=>control.disabled=true);
+async function make(useDraft){
+  if(busy)return;
+  let audio;
+  const controls=[...document.querySelectorAll('button,input,select,textarea')];
   try{
-    if(isReel()||isAnimated())await record();
-    else download(await new Promise(resolve=>canvas.toBlob(resolve,'image/png')),'voci-di-cassino-copertina.png');
-    status.textContent='File pronto.';
-  }catch(error){status.textContent=error.message;}
-  finally{controls.forEach(control=>control.disabled=false);busy=false;preview();}
-};
-
-function draft(text){
-  const lines=text.trim().split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
-  if(!lines.length)return null;
-  const hasTitle=lines.length>1&&lines[0].length<=160;
-  const body=(hasTitle?lines.slice(1):lines).join(' ').replace(/https?:\/\/\S+/g,'').trim();
-  const sentences=Array.from(new Intl.Segmenter('it',{granularity:'sentence'}).segment(body),s=>s.segment.trim()).filter(Boolean);
-  const title=hasTitle?lines[0]:sentences.shift()||lines[0];
-  const details=sentences.filter(s=>s.replace(/[.!?]+$/,'')!==title.replace(/[.!?]+$/,'')).slice(0,4);
-  const crop=(s,max)=>s.length>max?s.slice(0,max-1).replace(/\s+\S*$/,'')+'…':s;
-  return {title:crop(title,110), subtitle:crop(details[0]||'',180), scenes:[title,...details].map(s=>crop(s,105)), voice:[title,...details,'Voci di Cassino'].join('\n\n')};
+    if(!useDraft||!draft)prepare();
+    if(!canvas.captureStream||!window.MediaRecorder||!window.AudioContext)throw Error('Apri lo Studio in una versione recente di Chrome.');
+    busy=true;controls.forEach(control=>control.disabled=true);
+    audio=new AudioContext();await audio.resume();
+    await photoTask;
+    const scenes=draft.scenes.map(scene=>({title:scene.title.trim(),speech:scene.speech.trim()})).filter(scene=>scene.title&&scene.speech);
+    if(!scenes.length)throw Error('Inserisci almeno una scena con titolo e narrazione.');
+    scenes.push({title:closing,speech:closing,end:true});
+    for(const url of resultUrls)URL.revokeObjectURL(url);
+    resultUrls=[];el('results').replaceChildren();progress.hidden=false;progress.value=15;
+    status.textContent='Preparo le battute della voce italiana…';
+    const buffers=await createSpeech(audio,scenes);
+    progress.value=40;status.textContent='Monto il reel con i titoli a tempo. Tieni aperta la scheda.';
+    const reel=await exportVideo('reel',scenes,audio,buffers);
+    const extension=blob=>blob.type.startsWith('video/mp4')?'mp4':'webm';
+    addResult(reel,'voci-di-cassino-reel.'+extension(reel),'Scarica reel');
+    progress.value=80;status.textContent='Esporto la copertina animata…';
+    const cover=await exportVideo('cover',[null]);
+    addResult(cover,'voci-di-cassino-copertina.'+extension(cover),'Scarica copertina animata');
+    draw('cover',null,1);
+    const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+    if(png)addResult(png,'voci-di-cassino-copertina.png','Scarica PNG');
+    progress.value=100;status.textContent='Reel, copertina animata e PNG pronti.';
+  }catch(error){status.textContent=error.message||'Esportazione non riuscita.'}
+  finally{
+    if(audio)await audio.close();
+    controls.forEach(control=>control.disabled=false);busy=false;preview();
+  }
 }
-el('prepare').onclick=()=>{
-  const result=draft(el('article').value);
-  if(!result){status.textContent='Incolla prima l’articolo.';el('article').focus();return;}
-  el('title').value=result.title;
-  el('subtitle').value=result.subtitle;
-  el('titles').value=result.scenes.join('\n');
-  el('narration').value=result.voice;
-  el('seconds').value=Math.min(10,Math.max(3,Math.ceil(Math.max(...result.scenes.map(s=>s.split(/\s+/).length))/2.5)));
-  status.textContent='Copertina e reel pronti da rivedere.';
-  preview();
-};
-el('listen').onclick=()=>{
-  if(!window.speechSynthesis){status.textContent='Lettura vocale non disponibile.';return;}
-  const text=el('narration').value.trim();
-  if(!text){status.textContent='Prepara prima la bozza di narrazione.';return;}
-  speechSynthesis.cancel();
-  const voice=new SpeechSynthesisUtterance(text);
-  voice.lang='it-IT';voice.rate=.95;
-  speechSynthesis.speak(voice);
-};
-el('stopVoice').onclick=()=>window.speechSynthesis?.cancel();
-
-
-const projectFields=['article','mode','category','format','title','subtitle','titles','seconds','narration'];
-el('saveProject').onclick=()=>{
-  const values=Object.fromEntries(projectFields.map(key=>[key,el(key).value]));
-  download(new Blob([JSON.stringify({schema:'voci-di-cassino/1',...values},null,2)],{type:'application/json'}),'voci-di-cassino-progetto.json');
-  status.textContent='Progetto scaricato.';
-};
-el('openProject').onchange=async event=>{
-  const input=event.currentTarget;
-  const file=input.files[0];
-  if(!file)return;
-  try{
-    if(file.size>100000)throw Error();
-    const data=JSON.parse(await file.text());
-    if(data?.schema!=='voci-di-cassino/1'||projectFields.some(key=>typeof data[key]!=='string'))throw Error();
-    for(const key of projectFields){
-      const field=el(key);
-      if(field.tagName==='SELECT'&&![...field.options].some(option=>option.value===data[key]))continue;
-      field.value=field.maxLength>=0?data[key].slice(0,field.maxLength):data[key];
-    }
-    preview();status.textContent='Progetto aperto. Seleziona foto e audio.';
-  }catch{status.textContent='File progetto non valido.';}
-  finally{input.value='';}
-};
-
+el('make').onclick=()=>make(false);
+el('redo').onclick=()=>make(true);
 preview();
-</script></html>
+</script>
+</body>
+</html>
