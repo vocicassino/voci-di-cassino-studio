@@ -7,7 +7,7 @@
 <title>Voci di Cassino Studio</title>
 <style>
 :root{color-scheme:dark;--ink:#101a27;--card:#182638;--line:#42546a;--gold:#ffce63;--muted:#bdcbd9}*{box-sizing:border-box}body{margin:0;background:var(--ink);color:#fff;font:16px system-ui,sans-serif}header,main{max-width:1160px;margin:auto;padding:24px}header{border-bottom:1px solid var(--line)}h1,h2,p{margin:0 0 12px}h1{font-size:clamp(1.8rem,5vw,3rem)}h2{font-size:1.15rem}.grid{display:grid;grid-template-columns:1.1fr .9fr;gap:20px}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}label{display:block;margin:0 0 14px}textarea,input,select{width:100%;margin-top:6px;padding:10px;background:var(--ink);border:1px solid #687a90;color:inherit;border-radius:7px;font:inherit}textarea{resize:vertical}button,a.result{border:0;border-radius:7px;background:var(--gold);color:#172235;padding:11px 14px;font:inherit;font-weight:750;display:inline-block;text-decoration:none;cursor:pointer}button.secondary{background:#2d4460;color:#fff}button:disabled{opacity:.5;cursor:default}small,p.note,output{color:var(--muted)}output{display:block;margin:12px 0;min-height:1.4em}details{padding:14px 0}summary{cursor:pointer}canvas{display:block;width:100%;max-height:65vh;object-fit:contain;background:#0c1420}.actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.scenes{display:grid;gap:10px;margin-top:12px}.scene{border:1px solid var(--line);padding:12px;border-radius:8px}.scene label:last-child{margin-bottom:0}progress{width:100%}[hidden]{display:none!important}@media(max-width:720px){.grid{grid-template-columns:1fr}header,main{padding:16px}}
-</style>
+video{display:block;width:100%;max-height:65vh;background:#0c1420;border-radius:8px}</style>
 </head>
 <body>
 <header><h1>Voci di Cassino Studio</h1><p class="note">Dall’articolo alla copertina animata e al reel narrato.</p></header>
@@ -34,6 +34,8 @@
 <h2>Anteprima</h2>
 <div class="actions"><button id="showCover" class="secondary">Copertina</button><button id="showReel" class="secondary">Reel</button></div>
 <canvas id="canvas" width="720" height="900" aria-label="Anteprima grafica"></canvas>
+<div id="playbackActions" class="actions" aria-label="Rivedi i video"></div>
+<video id="playback" controls playsinline preload="metadata" aria-label="Video esportato" hidden></video>
 <div id="results" class="actions" aria-label="File esportati"></div>
 <p class="note">La voce è generata nel browser. Il primo avvio della voce neurale scarica il modello. Foto e articolo restano sul dispositivo.</p>
 </section>
@@ -141,7 +143,7 @@ function preview(){
   if(busy)return;
   resize(current);draw(current,current==='reel'?draft?.scenes[0]:null);
 }
-function show(kind){current=kind;preview()}
+function show(kind){el('playback').pause();el('playback').hidden=true;canvas.hidden=false;current=kind;preview()}
 el('showCover').onclick=()=>show('cover');
 el('showReel').onclick=()=>show('reel');
 for(const id of ['category','credit','headline','subtitle'])el(id).addEventListener('input',preview);
@@ -242,6 +244,19 @@ function addResult(blob,filename,label){
   const url=URL.createObjectURL(blob);resultUrls.push(url);
   const link=document.createElement('a');link.href=url;link.download=filename;link.className='result';link.textContent=label;
   el('results').append(link);
+  if(!blob.type.startsWith('video/'))return;
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='secondary';
+  button.textContent=label.replace('Scarica','Rivedi');
+  button.onclick=()=>{
+    const player=el('playback');
+    player.src=url;
+    player.hidden=false;
+    canvas.hidden=true;
+    player.play().catch(()=>{});
+  };
+  el('playbackActions').append(button);
 }
 function sceneDurations(scenes,buffers){
   return scenes.map((_,i)=>buffers?Math.max(1.15,buffers[i].duration+(el('delivery').value==='editorial'?.43:.3)):5);
@@ -349,6 +364,10 @@ async function make(useDraft){
     const scenes=draft.scenes.map(scene=>({title:scene.title.trim(),speech:scene.speech.trim()})).filter(scene=>scene.title&&scene.speech);
     if(!scenes.length)throw Error('Inserisci almeno una scena con titolo e narrazione.');
     scenes.push({title:closing,speech:closing,end:true});
+    const player=el('playback');
+    player.pause();player.removeAttribute('src');player.load();
+    player.hidden=true;canvas.hidden=false;
+    el('playbackActions').replaceChildren();
     for(const url of resultUrls)URL.revokeObjectURL(url);
     resultUrls=[];el('results').replaceChildren();progress.hidden=false;progress.value=15;
     status.textContent='Preparo le battute della voce italiana…';
