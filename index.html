@@ -23,6 +23,7 @@
 <label>Titolo copertina<input id="headline" maxlength="130"></label>
 <label>Sottotitolo copertina<textarea id="subtitle" rows="2" maxlength="190"></textarea></label>
 <label>Voce italiana <select id="voice"><option value="im_nicola">Nicola · neurale</option><option value="if_sara">Sara · neurale</option><option value="it+m3">Maschile · leggera</option><option value="it+f3">Femminile · leggera</option></select></label>
+<label>Stile di lettura <select id="delivery"><option value="editorial">Editoriale · pause e ritmo variato</option><option value="neutral">Neutro · ritmo uniforme</option></select></label>
 <div id="scenes" class="scenes"></div>
 <div class="actions"><button id="redo" class="secondary">Esporta la bozza rivista</button></div>
 </details>
@@ -198,14 +199,29 @@ async function createNeuralSpeech(context,scenes,voice){
     status.textContent='Voce neurale: battuta '+(buffers.length+1)+' di '+scenes.length+'…';
     // The JS package's high-level generate() only registers English voices.
     // Use Italian phones with its lower-level inference and native voice weights.
-    const phonetics=await ESpeak({wasmBinary,arguments:['-q','-v','it','--ipa','--phonout=phones.txt',scene.speech]});
-    const phones=phonetics.FS.readFile('phones.txt',{encoding:'utf8'}).trim().replace(/\s+/g,' ');
-    if(!phones.trim())throw Error('Testo senza fonemi italiani.');
-    const {input_ids}=tts.tokenizer(phones,{truncation:true});
-    const raw=await tts.generate_from_ids(input_ids,{voice,speed:1});
-    if(!raw.audio?.length)throw Error('Kokoro non ha restituito audio.');
-    const buffer=context.createBuffer(1,raw.audio.length,raw.sampling_rate);
-    buffer.copyToChannel(raw.audio,0);
+    const editorial=el('delivery').value==='editorial';
+    const clauses=editorial?scene.speech.match(/[^,;:!?]+[,;:!?]*|[,;:!?]+/g)||[scene.speech]:[scene.speech];
+    const parts=[];
+    for(const clause of clauses){
+      const phrase=clause.trim();
+      if(!/[\p{L}\p{N}]/u.test(phrase))continue;
+      const phonetics=await ESpeak({wasmBinary,arguments:['-q','-v','it','--ipa','--phonout=phones.txt',phrase]});
+      const phones=phonetics.FS.readFile('phones.txt',{encoding:'utf8'}).trim().replace(/\s+/g,' ');
+      if(!phones)continue;
+      const ending=phrase.match(/[.!?]$/)?.[0]||'.';
+      const {input_ids}=tts.tokenizer(phones+ending,{truncation:true});
+      const speed=!editorial?1:scene.end?.91:ending==='?'?.94:parts.length===0?.96:1.02;
+      const raw=await tts.generate_from_ids(input_ids,{voice,speed});
+      if(!raw.audio?.length)throw Error('Kokoro non ha restituito audio.');
+      parts.push(raw.audio);
+    }
+    if(!parts.length)throw Error('Testo senza fonemi italiani.');
+    const sampleRate=24000;
+    const pause=editorial?Math.round(sampleRate*.18):0;
+    const length=parts.reduce((sum,part)=>sum+part.length,0)+pause*(parts.length-1);
+    const buffer=context.createBuffer(1,length,sampleRate);
+    let offset=0;
+    for(const part of parts){buffer.copyToChannel(part,0,offset);offset+=part.length+pause;}
     buffers.push(buffer);
   }
   return buffers;
@@ -228,7 +244,7 @@ function addResult(blob,filename,label){
   el('results').append(link);
 }
 function sceneDurations(scenes,buffers){
-  return scenes.map((_,i)=>buffers?Math.max(1.15,buffers[i].duration+.3):5);
+  return scenes.map((_,i)=>buffers?Math.max(1.15,buffers[i].duration+(el('delivery').value==='editorial'?.43:.3)):5);
 }
 async function exportMp4(kind,scenes,audio,buffers){
   resize(kind);
