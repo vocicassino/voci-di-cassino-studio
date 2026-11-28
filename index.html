@@ -20,6 +20,11 @@ video{display:block;width:100%;max-height:65vh;background:#0c1420;border-radius:
 <label>Foto reale (facoltativa) <input id="photo" type="file" accept="image/*"><small>Senza foto, lo Studio usa una grafica tipografica.</small></label>
 <label>Credito della foto <input id="credit" maxlength="90" placeholder="Autore o provenienza"></label>
 <label>Rubrica <select id="category"><option>Cronaca</option><option>Segnalazioni</option><option>Cassino, un tema al giorno</option><option>TG Voci di Cassino</option></select></label>
+<details><summary>Stile del video</summary>
+<label>Grafica <select id="look"><option value="notizie">Notiziario · blu e oro</option><option value="inchiesta">Inchiesta · antracite e rosso</option><option value="territorio">Territorio · verde e avorio</option></select></label>
+<label>Testo nel reel <select id="captionMode"><option value="on">Titoli e sottotitoli</option><option value="off">Solo titoli</option></select></label>
+<label>Sigla iniziale <select id="introMode"><option value="on">Voci di Cassino</option><option value="off">Parti dalla notizia</option></select></label>
+</details>
 <div class="actions"><button id="make">Crea reel e copertina</button><button id="prepare" class="secondary">Prepara la bozza</button></div>
 <details id="editing"><summary>Rivedi titoli e voce</summary>
 <label>Titolo copertina<input id="headline" maxlength="130"></label>
@@ -134,18 +139,36 @@ function text(block,x,y,color){
   ctx.fillStyle=color;ctx.textBaseline='top';ctx.font=block.weight+' '+block.size+'px system-ui';
   block.rows.forEach((row,i)=>ctx.fillText(row,x,y+i*block.size*1.13));
 }
+const looks={
+  notizie:{accent:'#ffce63',light:'#21496c',dark:'#101a27'},
+  inchiesta:{accent:'#ff8274',light:'#582934',dark:'#1d131a'},
+  territorio:{accent:'#fff0b5',light:'#31584c',dark:'#102721'}
+};
+function captionGroups(speech){
+  const groups=[];
+  let phrase='';
+  for(const word of (speech||'').trim().split(/\s+/).filter(Boolean)){
+    if(phrase&&(phrase.length+word.length>43||phrase.split(' ').length>=7)){
+      groups.push(phrase);phrase='';
+    }
+    phrase=phrase?phrase+' '+word:word;
+  }
+  if(phrase)groups.push(phrase);
+  return groups;
+}
 function draw(kind,scene,fraction=1){
   const w=canvas.width,h=canvas.height,m=w*.10,usable=w*.76;
   const cover=kind==='cover',end=scene?.end;
+  const palette=looks[el('look').value]||looks.notizie;
   ctx.globalAlpha=1;
   ctx.fillStyle='#142638';ctx.fillRect(0,0,w,h);
-  const image=scene?.photo||photo;
+  const image=scene?.intro?null:scene?.photo||photo;
   if(image){
-    const z=Math.max(w/image.width,h/image.height)*(1+fraction*.025);
+    const z=Math.max(w/image.width,h/image.height)*(1+fraction*(cover?.065:.04));
     ctx.drawImage(image,(w-image.width*z)/2,(h-image.height*z)/2,image.width*z,image.height*z);
   }else{
     const bg=ctx.createLinearGradient(0,0,w,h);
-    bg.addColorStop(0,'#21496c');bg.addColorStop(1,'#102030');
+    bg.addColorStop(0,palette.light);bg.addColorStop(1,palette.dark);
     ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
     ctx.strokeStyle='#ffffff16';ctx.lineWidth=2;
     for(let i=0;i<8;i++){
@@ -159,12 +182,22 @@ function draw(kind,scene,fraction=1){
   const headline=layout(scene?.title||(cover?el('headline').value:'')||'Il tuo articolo',w*(end?.089:.083),850,usable,h*.31);
   const sub=layout(cover?el('subtitle').value:'',w*.035,520,usable,h*.12);
   const reveal=Math.min(1,Math.max(0,fraction*5)),gap=w*.018;
-  let y=h*(cover?.81:.77)-headline.height-sub.height-label.height-gap*2+(1-reveal)*20;
-  ctx.globalAlpha=reveal;ctx.fillStyle='#ffce63';ctx.fillRect(m,y-gap,w*.095,w*.006);
-  if(!end){text(label,m,y,'#ffce63');y+=label.height+gap}
+  let y=h*(cover?.81:scene?.intro?.57:.62)-headline.height-sub.height-label.height-gap*2+(1-reveal)*20;
+  ctx.globalAlpha=reveal;ctx.fillStyle=palette.accent;ctx.fillRect(m,y-gap,w*.095,w*.006);
+  if(!end&&!scene?.intro){text(label,m,y,palette.accent);y+=label.height+gap}
   text(headline,m,y,'#fff');text(sub,m,y+headline.height+gap,'#e4edf6');
   ctx.globalAlpha=1;
-  if(!end)text(layout(closing.toUpperCase(),w*.027,800,usable,40),m,h*.86,'#ffce63');
+  if(!end&&!scene?.intro)text(layout(closing.toUpperCase(),w*.027,800,usable,40),m,h*(cover?.86:.69),palette.accent);
+  if(!cover&&!end&&!scene?.intro&&el('captionMode').value==='on'){
+    const cues=captionGroups(scene?.speech);
+    const cue=cues[Math.min(cues.length-1,Math.floor(fraction*cues.length))];
+    if(cue){
+      const caption=layout(cue,w*.034,650,usable-w*.04,h*.065);
+      ctx.fillStyle='#081321e8';
+      ctx.fillRect(m-w*.018,h*.72-w*.012,usable,caption.height+w*.026);
+      text(caption,m,h*.72,'#fff');
+    }
+  }
   if(image===photo&&photo&&el('credit').value.trim())text(layout(el('credit').value,w*.019,500,usable,h*.05),m,h*.905,'#dce7f4');
 }
 function resize(kind){canvas.width=720;canvas.height=kind==='cover'?900:1280}
@@ -183,7 +216,7 @@ function show(kind){el('playback').pause();el('playback').hidden=true;canvas.hid
 el('safe').onchange=()=>show('reel');
 el('showCover').onclick=()=>show('cover');
 el('showReel').onclick=()=>show('reel');
-for(const id of ['category','credit','headline','subtitle'])el(id).addEventListener('input',preview);
+for(const id of ['category','credit','headline','subtitle','look','captionMode'])el(id).addEventListener('input',preview);
 el('photo').onchange=()=>{
   const file=el('photo').files[0];photo=null;preview();
   photoTask=(async()=>{
@@ -296,7 +329,7 @@ function addResult(blob,filename,label){
   el('playbackActions').append(button);
 }
 function sceneDurations(scenes,buffers){
-  return scenes.map((_,i)=>buffers?Math.max(1.15,buffers[i].duration+(el('delivery').value==='editorial'?.43:.3)):5);
+  return scenes.map((_,i)=>buffers?Math.ceil(Math.max(1.15,buffers[i].duration+(el('delivery').value==='editorial'?.43:.3))*25)/25:5);
 }
 async function exportMp4(kind,scenes,audio,buffers){
   resize(kind);
@@ -457,6 +490,26 @@ el('install').onclick=async()=>{
   status.textContent='Su Chrome apri ⋮ e scegli Installa app o Aggiungi a schermata Home. Su Safari usa Condividi → Aggiungi alla schermata Home.';
 };
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+function writeCaptions(scenes,buffers){
+  const format=seconds=>{
+    const ms=Math.round(seconds*1000);
+    return [Math.floor(ms/3600000),Math.floor(ms/60000)%60,Math.floor(ms/1000)%60]
+      .map(n=>String(n).padStart(2,'0')).join(':')+'.'+String(ms%1000).padStart(3,'0');
+  };
+  const cues=[];
+  let offset=0;
+  sceneDurations(scenes,buffers).forEach((duration,index)=>{
+    const groups=captionGroups(scenes[index].speech);
+    groups.forEach((line,i)=>{
+      const start=offset+duration*i/groups.length;
+      const end=offset+duration*(i+1)/groups.length;
+      const escaped=line.replace(/[&<>]/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[char]);
+      cues.push(format(start)+' --> '+format(end)+'\n'+escaped);
+    });
+    offset+=duration;
+  });
+  return 'WEBVTT\n\n'+cues.join('\n\n')+'\n';
+}
 async function make(useDraft){
   if(busy)return;
   let audio;
@@ -488,6 +541,10 @@ async function make(useDraft){
       status.textContent='Voce neurale non disponibile. Passo alla voce leggera…';
       buffers=await cachedSpeech(audio,scenes,voice==='if_sara'?'it+f3':'it+m3');
     }
+    if(el('introMode').value==='on'){
+      scenes.unshift({title:closing,speech:'',intro:true});
+      buffers.unshift(audio.createBuffer(1,24000,24000));
+    }
     const render=async (...args)=>{
       try{return await exportMp4(...args)}
       catch{
@@ -498,6 +555,7 @@ async function make(useDraft){
     const reel=await render('reel',scenes,audio,buffers);
     const extension=blob=>blob.type.startsWith('video/mp4')?'mp4':'webm';
     addResult(reel,'voci-di-cassino-reel.'+extension(reel),'Scarica reel');
+    addResult(new Blob([writeCaptions(scenes,buffers)],{type:'text/vtt'}),'voci-di-cassino-sottotitoli.vtt','Scarica sottotitoli');
     progress.value=80;status.textContent='Esporto la copertina animata…';
     const cover=await render('cover',[null]);
     addResult(cover,'voci-di-cassino-copertina.'+extension(cover),'Scarica copertina animata');
