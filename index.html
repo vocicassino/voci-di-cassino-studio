@@ -8,9 +8,11 @@
 <style>
 :root{color-scheme:dark;--ink:#101a27;--card:#182638;--line:#42546a;--gold:#ffce63;--muted:#bdcbd9}*{box-sizing:border-box}body{margin:0;background:var(--ink);color:#fff;font:16px system-ui,sans-serif}header,main{max-width:1160px;margin:auto;padding:24px}header{border-bottom:1px solid var(--line)}h1,h2,p{margin:0 0 12px}h1{font-size:clamp(1.8rem,5vw,3rem)}h2{font-size:1.15rem}.grid{display:grid;grid-template-columns:1.1fr .9fr;gap:20px}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}label{display:block;margin:0 0 14px}textarea,input,select{width:100%;margin-top:6px;padding:10px;background:var(--ink);border:1px solid #687a90;color:inherit;border-radius:7px;font:inherit}textarea{resize:vertical}button,a.result{border:0;border-radius:7px;background:var(--gold);color:#172235;padding:11px 14px;font:inherit;font-weight:750;display:inline-block;text-decoration:none;cursor:pointer}button.secondary{background:#2d4460;color:#fff}button:disabled{opacity:.5;cursor:default}small,p.note,output{color:var(--muted)}output{display:block;margin:12px 0;min-height:1.4em}details{padding:14px 0}summary{cursor:pointer}canvas{display:block;width:100%;max-height:65vh;object-fit:contain;background:#0c1420}.actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.scenes{display:grid;gap:10px;margin-top:12px}.scene{border:1px solid var(--line);padding:12px;border-radius:8px}.scene label:last-child{margin-bottom:0}progress{width:100%}[hidden]{display:none!important}@media(max-width:720px){.grid{grid-template-columns:1fr}header,main{padding:16px}}
 video{display:block;width:100%;max-height:65vh;background:#0c1420;border-radius:8px}</style>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon.svg">
 </head>
 <body>
-<header><h1>Voci di Cassino Studio</h1><p class="note">Dall’articolo alla copertina animata e al reel narrato.</p></header>
+<header><h1>Voci di Cassino Studio</h1><p class="note">Dall’articolo alla copertina animata e al reel narrato.</p><button id="install" class="secondary" type="button">Installa Studio</button></header>
 <main class="grid">
 <section class="card">
 <h2>Articolo e materiali</h2>
@@ -24,6 +26,8 @@ video{display:block;width:100%;max-height:65vh;background:#0c1420;border-radius:
 <label>Sottotitolo copertina<textarea id="subtitle" rows="2" maxlength="190"></textarea></label>
 <label>Voce italiana <select id="voice"><option value="im_nicola">Nicola · neurale</option><option value="if_sara">Sara · neurale</option><option value="it+m3">Maschile · leggera</option><option value="it+f3">Femminile · leggera</option></select></label>
 <label>Stile di lettura <select id="delivery"><option value="editorial">Editoriale · pause e ritmo variato</option><option value="neutral">Neutro · ritmo uniforme</option></select></label>
+<button id="listenVoice" type="button" class="secondary">Ascolta la voce</button>
+<audio id="narrationPlayer" controls hidden aria-label="Anteprima della voce"></audio>
 <div id="scenes" class="scenes"></div>
 <div class="actions"><button id="redo" class="secondary">Esporta la bozza rivista</button></div>
 </details>
@@ -33,6 +37,7 @@ video{display:block;width:100%;max-height:65vh;background:#0c1420;border-radius:
 <section class="card">
 <h2>Anteprima</h2>
 <div class="actions"><button id="showCover" class="secondary">Copertina</button><button id="showReel" class="secondary">Reel</button></div>
+<label><input id="safe" type="checkbox" style="width:auto;margin-right:8px">Mostra margini indicativi Facebook e TikTok</label>
 <canvas id="canvas" width="720" height="900" aria-label="Anteprima grafica"></canvas>
 <div id="playbackActions" class="actions" aria-label="Rivedi i video"></div>
 <video id="playback" controls playsinline preload="metadata" aria-label="Video esportato" hidden></video>
@@ -45,6 +50,9 @@ const el=id=>document.getElementById(id);
 const canvas=el('canvas'),ctx=canvas.getContext('2d',{alpha:false});
 const status=el('status'),progress=el('progress');
 let photo=null,photoTask=Promise.resolve(),draft=null,busy=false,current='cover';
+let selectedScene=0, installPrompt;
+let narrationPlayer, narrationUrl;
+const speechCache=new Map();
 let resultUrls=[],enginePromise,kokoroPromise;
 const closing='Voci di Cassino';
 const engineUrl='https://cdn.jsdelivr.net/npm/espeak-ng@1.0.2/dist/';
@@ -66,6 +74,7 @@ function prepareArticle(source){
     scenes:[title,...detail].map((line,i)=>({title:clip(line,i?86:110),speech:clip(line,230)}))};
 }
 function prepare(){
+  selectedScene=0;
   draft=prepareArticle(el('article').value);
   if(!draft)throw Error('Incolla un articolo prima di continuare.');
   el('headline').value=draft.title;el('subtitle').value=draft.subtitle;
@@ -75,9 +84,28 @@ function prepare(){
       const wrapper=document.createElement('label');
       wrapper.textContent=label+' '+(i+1);
       const field=document.createElement('textarea');field.rows=2;field.maxLength=max;field.value=scene[key];
-      field.addEventListener('input',()=>{scene[key]=field.value;preview()});
+      field.addEventListener('input',()=>{scene[key]=field.value;selectedScene=i;show('reel')});
       wrapper.append(field);panel.append(wrapper);
     }
+    const photoLabel=document.createElement('label');photoLabel.textContent='Foto di questa scena (facoltativa)';
+    const input=document.createElement('input');input.type='file';input.accept='image/*';
+    input.onchange=()=>{
+      const file=input.files[0];scene.photo=null;
+      scene.photoTask=(async()=>{
+        if(!file)return;
+        const url=URL.createObjectURL(file);
+        try{
+          const image=new Image();image.src=url;await image.decode();
+          if(input.files[0]===file){scene.photo=image;selectedScene=i;show('reel')}
+        }catch{status.textContent='Foto della scena non leggibile.'}
+        finally{URL.revokeObjectURL(url)}
+      })();
+      selectedScene=i;show('reel');
+    };
+    photoLabel.append(input);panel.append(photoLabel);
+    const listen=document.createElement('button');listen.type='button';listen.className='secondary';
+    listen.textContent='Ascolta scena '+(i+1);
+    listen.onclick=()=>listenTo([scene]);panel.append(listen);
     return panel;
   }));
   preview();
@@ -111,9 +139,10 @@ function draw(kind,scene,fraction=1){
   const cover=kind==='cover',end=scene?.end;
   ctx.globalAlpha=1;
   ctx.fillStyle='#142638';ctx.fillRect(0,0,w,h);
-  if(photo){
-    const z=Math.max(w/photo.width,h/photo.height)*(1+fraction*.025);
-    ctx.drawImage(photo,(w-photo.width*z)/2,(h-photo.height*z)/2,photo.width*z,photo.height*z);
+  const image=scene?.photo||photo;
+  if(image){
+    const z=Math.max(w/image.width,h/image.height)*(1+fraction*.025);
+    ctx.drawImage(image,(w-image.width*z)/2,(h-image.height*z)/2,image.width*z,image.height*z);
   }else{
     const bg=ctx.createLinearGradient(0,0,w,h);
     bg.addColorStop(0,'#21496c');bg.addColorStop(1,'#102030');
@@ -136,14 +165,22 @@ function draw(kind,scene,fraction=1){
   text(headline,m,y,'#fff');text(sub,m,y+headline.height+gap,'#e4edf6');
   ctx.globalAlpha=1;
   if(!end)text(layout(closing.toUpperCase(),w*.027,800,usable,40),m,h*.86,'#ffce63');
-  if(photo&&el('credit').value.trim())text(layout(el('credit').value,w*.019,500,usable,h*.05),m,h*.905,'#dce7f4');
+  if(image===photo&&photo&&el('credit').value.trim())text(layout(el('credit').value,w*.019,500,usable,h*.05),m,h*.905,'#dce7f4');
 }
 function resize(kind){canvas.width=720;canvas.height=kind==='cover'?900:1280}
 function preview(){
   if(busy)return;
-  resize(current);draw(current,current==='reel'?draft?.scenes[0]:null);
+  resize(current);draw(current,current==='reel'?draft?.scenes[selectedScene]:null);
+  if(current==='reel'&&el('safe').checked){
+    const w=canvas.width,h=canvas.height;
+    ctx.save();ctx.fillStyle='#0007';ctx.fillRect(0,0,w,h*.12);
+    ctx.fillRect(0,h*.78,w,h*.22);ctx.fillRect(w*.83,h*.12,w*.17,h*.66);
+    ctx.strokeStyle='#ffce63';ctx.lineWidth=3;ctx.setLineDash([10,8]);
+    ctx.strokeRect(w*.07,h*.12,w*.76,h*.66);ctx.restore();
+  }
 }
 function show(kind){el('playback').pause();el('playback').hidden=true;canvas.hidden=false;current=kind;preview()}
+el('safe').onchange=()=>show('reel');
 el('showCover').onclick=()=>show('cover');
 el('showReel').onclick=()=>show('reel');
 for(const id of ['category','credit','headline','subtitle'])el(id).addEventListener('input',preview);
@@ -351,19 +388,89 @@ async function exportVideo(kind,scenes,audio,buffers){
     stream.getTracks().forEach(track=>track.stop());
   }
 }
+function preparedScenes(){
+  const scenes=draft.scenes.map(scene=>({...scene,title:scene.title.trim(),speech:scene.speech.trim()}))
+    .filter(scene=>scene.title&&scene.speech);
+  if(!scenes.length)throw Error('Inserisci almeno una scena con titolo e narrazione.');
+  return [...scenes,{title:closing,speech:closing,end:true}];
+}
+async function cachedSpeech(context,scenes,voice){
+  const result=[];
+  for(const scene of scenes){
+    const key=JSON.stringify([voice,el('delivery').value,Boolean(scene.end),scene.speech]);
+    let buffer=speechCache.get(key);
+    if(!buffer){
+      [buffer]=await createSpeech(context,[scene],voice);
+      if(speechCache.size>=32)speechCache.delete(speechCache.keys().next().value);
+      speechCache.set(key,buffer);
+    }
+    result.push(buffer);
+  }
+  return result;
+}
+function stopNarration(){
+  if(narrationPlayer){narrationPlayer.pause();narrationPlayer.removeAttribute('src');narrationPlayer.load()}
+  if(narrationUrl){URL.revokeObjectURL(narrationUrl);narrationUrl=null}
+}
+async function listenTo(selection){
+  if(busy)return;
+  let audio;
+  const controls=[...document.querySelectorAll('button,input,select,textarea')].filter(control=>!control.disabled);
+  try{
+    if(!draft)prepare();
+    const scenes=selection||preparedScenes();
+    if(scenes.some(scene=>!scene.speech.trim()))throw Error('Scrivi prima la battuta da leggere.');
+    busy=true;controls.forEach(control=>control.disabled=true);
+    stopNarration();el('playback').pause();
+    audio=new AudioContext();await audio.resume();
+    const buffers=await cachedSpeech(audio,scenes,el('voice').value);
+    const rate=24000;
+    const lengths=buffers.map((buffer,i)=>Math.ceil((buffer.duration+(i<buffers.length-1?.3:0))*rate));
+    const mix=new OfflineAudioContext(1,lengths.reduce((sum,n)=>sum+n,0),rate);
+    let start=0;
+    buffers.forEach((buffer,i)=>{
+      const source=mix.createBufferSource();source.buffer=buffer;source.connect(mix.destination);
+      source.start(start/rate);start+=lengths[i];
+    });
+    const pcm=(await mix.startRendering()).getChannelData(0);
+    const bytes=new ArrayBuffer(44+pcm.length*2), view=new DataView(bytes);
+    const tag=(offset,text)=>[...text].forEach((char,i)=>view.setUint8(offset+i,char.charCodeAt(0)));
+    tag(0,'RIFF');view.setUint32(4,bytes.byteLength-8,true);tag(8,'WAVE');tag(12,'fmt ');
+    view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);
+    view.setUint32(24,rate,true);view.setUint32(28,rate*2,true);view.setUint16(32,2,true);
+    view.setUint16(34,16,true);tag(36,'data');view.setUint32(40,pcm.length*2,true);
+    pcm.forEach((value,i)=>view.setInt16(44+i*2,Math.round(Math.max(-1,Math.min(1,value))*32767),true));
+    narrationPlayer=el('narrationPlayer');
+    narrationUrl=URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));
+    narrationPlayer.src=narrationUrl;narrationPlayer.hidden=false;
+    status.textContent='Anteprima della voce pronta.';
+    await narrationPlayer.play().catch(()=>{});
+  }catch(error){status.textContent=error.message||'Anteprima della voce non riuscita.'}
+  finally{if(audio)await audio.close();controls.forEach(control=>control.disabled=false);busy=false}
+}
+el('listenVoice').onclick=()=>listenTo();
+window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event});
+window.addEventListener('appinstalled',()=>{installPrompt=null;el('install').hidden=true});
+el('install').hidden=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+el('install').onclick=async()=>{
+  if(installPrompt){const prompt=installPrompt;installPrompt=null;await prompt.prompt();return}
+  status.textContent='Su Chrome apri ⋮ e scegli Installa app o Aggiungi a schermata Home. Su Safari usa Condividi → Aggiungi alla schermata Home.';
+};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 async function make(useDraft){
   if(busy)return;
   let audio;
   const controls=[...document.querySelectorAll('button,input,select,textarea')];
   try{
     if(!useDraft||!draft)prepare();
+    const activeControls=[...document.querySelectorAll('button,input,select,textarea')];
+    controls.splice(0,controls.length,...activeControls);
     if(!canvas.captureStream||!window.MediaRecorder||!window.AudioContext)throw Error('Apri lo Studio in una versione recente di Chrome.');
     busy=true;controls.forEach(control=>control.disabled=true);
     audio=new AudioContext();await audio.resume();
-    await photoTask;
-    const scenes=draft.scenes.map(scene=>({title:scene.title.trim(),speech:scene.speech.trim()})).filter(scene=>scene.title&&scene.speech);
-    if(!scenes.length)throw Error('Inserisci almeno una scena con titolo e narrazione.');
-    scenes.push({title:closing,speech:closing,end:true});
+    stopNarration();el('narrationPlayer').hidden=true;
+    await Promise.all([photoTask,...draft.scenes.map(scene=>scene.photoTask)]);
+    const scenes=preparedScenes();
     const player=el('playback');
     player.pause();player.removeAttribute('src');player.load();
     player.hidden=true;canvas.hidden=false;
@@ -373,13 +480,13 @@ async function make(useDraft){
     status.textContent='Preparo le battute della voce italiana…';
     let buffers, usedLightVoice=false;
     const voice=el('voice').value;
-    try{buffers=await createSpeech(audio,scenes,voice)}
+    try{buffers=await cachedSpeech(audio,scenes,voice)}
     catch(error){
       if(voice.startsWith('it+'))throw error;
       console.warn('Sintesi Kokoro:', error);
       usedLightVoice=true;
       status.textContent='Voce neurale non disponibile. Passo alla voce leggera…';
-      buffers=await createSpeech(audio,scenes,voice==='if_sara'?'it+f3':'it+m3');
+      buffers=await cachedSpeech(audio,scenes,voice==='if_sara'?'it+f3':'it+m3');
     }
     const render=async (...args)=>{
       try{return await exportMp4(...args)}
