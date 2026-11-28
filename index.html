@@ -22,7 +22,7 @@
 <details id="editing"><summary>Rivedi titoli e voce</summary>
 <label>Titolo copertina<input id="headline" maxlength="130"></label>
 <label>Sottotitolo copertina<textarea id="subtitle" rows="2" maxlength="190"></textarea></label>
-<label>Voce italiana <select id="voice"><option value="it+m3">Maschile</option><option value="it+f3">Femminile</option></select></label>
+<label>Voce italiana <select id="voice"><option value="im_nicola">Nicola · neurale</option><option value="if_sara">Sara · neurale</option><option value="it+m3">Maschile · leggera</option><option value="it+f3">Femminile · leggera</option></select></label>
 <div id="scenes" class="scenes"></div>
 <div class="actions"><button id="redo" class="secondary">Esporta la bozza rivista</button></div>
 </details>
@@ -34,7 +34,7 @@
 <div class="actions"><button id="showCover" class="secondary">Copertina</button><button id="showReel" class="secondary">Reel</button></div>
 <canvas id="canvas" width="720" height="900" aria-label="Anteprima grafica"></canvas>
 <div id="results" class="actions" aria-label="File esportati"></div>
-<p class="note">La voce sintetica viene generata nel browser. Foto e articolo restano sul dispositivo.</p>
+<p class="note">La voce è generata nel browser. Il primo avvio della voce neurale scarica il modello. Foto e articolo restano sul dispositivo.</p>
 </section>
 </main>
 <script type="module">
@@ -42,7 +42,7 @@ const el=id=>document.getElementById(id);
 const canvas=el('canvas'),ctx=canvas.getContext('2d',{alpha:false});
 const status=el('status'),progress=el('progress');
 let photo=null,photoTask=Promise.resolve(),draft=null,busy=false,current='cover';
-let resultUrls=[],enginePromise;
+let resultUrls=[],enginePromise,kokoroPromise;
 const closing='Voci di Cassino';
 const engineUrl='https://cdn.jsdelivr.net/npm/espeak-ng@1.0.2/dist/';
 const clip=(text,limit)=>{
@@ -172,11 +172,46 @@ async function voiceEngine(){
   }
   return enginePromise;
 }
-async function createSpeech(context,scenes){
+async function createNeuralSpeech(context,scenes,voice){
+  if(!kokoroPromise){
+    kokoroPromise=Promise.all([
+      import('https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js'),
+      import('https://cdn.jsdelivr.net/npm/phonemizer@1.2.1/dist/phonemizer.js')
+    ]).then(async ([{KokoroTTS},{phonemize}])=>({
+      phonemize,
+      tts:await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{
+        dtype:'q8',device:'wasm',
+        progress_callback:event=>{
+          if(event.status==='progress'&&event.file?.endsWith('.onnx')){
+            status.textContent='Primo caricamento della voce neurale: '+Math.round(event.progress||0)+'%.';
+          }
+        }
+      })
+    })).catch(error=>{kokoroPromise=null;throw error});
+  }
+  const {tts,phonemize}=await kokoroPromise;
+  const buffers=[];
+  for(const scene of scenes){
+    status.textContent='Voce neurale: battuta '+(buffers.length+1)+' di '+scenes.length+'…';
+    // The JS package's high-level generate() only registers English voices.
+    // Use Italian phones with its lower-level inference and native voice weights.
+    const phones=(await phonemize(scene.speech,'it')).join(' ');
+    if(!phones.trim())throw Error('Testo senza fonemi italiani.');
+    const {input_ids}=tts.tokenizer(phones,{truncation:true});
+    const raw=await tts.generate_from_ids(input_ids,{voice,speed:1});
+    if(!raw.audio?.length)throw Error('Kokoro non ha restituito audio.');
+    const buffer=context.createBuffer(1,raw.audio.length,raw.sampling_rate);
+    buffer.copyToChannel(raw.audio,0);
+    buffers.push(buffer);
+  }
+  return buffers;
+}
+async function createSpeech(context,scenes,voice){
+  if(voice.startsWith('im_')||voice.startsWith('if_'))return createNeuralSpeech(context,scenes,voice);
   const [{default:ESpeak},wasmBinary]=await voiceEngine();
   const buffers=[];
   for(const scene of scenes){
-    const engine=await ESpeak({wasmBinary,arguments:['-v',el('voice').value,'-s','151','-w','voice.wav',scene.speech]});
+    const engine=await ESpeak({wasmBinary,arguments:['-v',voice,'-s','151','-w','voice.wav',scene.speech]});
     const bytes=engine.FS.readFile('voice.wav');
     buffers.push(await context.decodeAudioData(bytes.slice().buffer));
   }
@@ -188,11 +223,61 @@ function addResult(blob,filename,label){
   const link=document.createElement('a');link.href=url;link.download=filename;link.className='result';link.textContent=label;
   el('results').append(link);
 }
+function sceneDurations(scenes,buffers){
+  return scenes.map((_,i)=>buffers?Math.max(1.15,buffers[i].duration+.3):5);
+}
+async function exportMp4(kind,scenes,audio,buffers){
+  resize(kind);
+  if(!window.VideoEncoder||buffers&&!window.AudioEncoder)throw Error('WebCodecs non disponibile.');
+  const {Output,Mp4OutputFormat,BufferTarget,CanvasSource,AudioBufferSource,canEncodeVideo,canEncodeAudio}=await import(
+    'https://cdn.jsdelivr.net/npm/mediabunny@1.66.5/dist/bundles/mediabunny.min.mjs'
+  );
+  const bitrate=3500000;
+  if(!await canEncodeVideo('avc',{width:canvas.width,height:canvas.height,bitrate})||
+      buffers&&!await canEncodeAudio('aac',{numberOfChannels:1,sampleRate:48000,bitrate:96000})){
+    throw Error('Codifica H.264/AAC non disponibile.');
+  }
+  const durations=sceneDurations(scenes,buffers);
+  const fps=25, frameCounts=durations.map(seconds=>Math.ceil(seconds*fps));
+  const output=new Output({format:new Mp4OutputFormat(),target:new BufferTarget()});
+  const video=new CanvasSource(canvas,{codec:'avc',bitrate});
+  const narration=buffers?new AudioBufferSource({codec:'aac',bitrate:96000}):null;
+  output.addVideoTrack(video,{frameRate:fps});
+  if(narration)output.addAudioTrack(narration);
+  await output.start();
+  try{
+    if(narration){
+      const total=frameCounts.reduce((sum,count)=>sum+count,0);
+      const mix=new OfflineAudioContext(1,total*1920,48000);
+      let start=0;
+      buffers.forEach((buffer,index)=>{
+        const track=mix.createBufferSource();track.buffer=buffer;track.connect(mix.destination);
+        track.start(start/fps+.05);start+=frameCounts[index];
+      });
+      await narration.add(await mix.startRendering());
+      narration.close();
+    }
+    let frame=0;
+    for(let i=0;i<scenes.length;i++){
+      for(let step=0;step<frameCounts[i];step++){
+        draw(kind,scenes[i],step/frameCounts[i]);
+        await video.add(frame++/fps,1/fps);
+        if(frame%25===0)await new Promise(resolve=>setTimeout(resolve,0));
+      }
+    }
+    video.close();
+    await output.finalize();
+    return new Blob([output.target.buffer],{type:'video/mp4'});
+  }catch(error){
+    await output.cancel().catch(()=>{});
+    throw error;
+  }
+}
 async function exportVideo(kind,scenes,audio,buffers){
   resize(kind);
   const stream=canvas.captureStream(30);
   const frames=[];let total=0,frame,recorder;
-  const durations=scenes.map((_,i)=>buffers?Math.max(1.15,buffers[i].duration+.3):5);
+  const durations=sceneDurations(scenes,buffers);
   try{
     const dest=buffers?audio.createMediaStreamDestination():null;
     if(dest)dest.stream.getAudioTracks().forEach(track=>stream.addTrack(track));
@@ -243,18 +328,32 @@ async function make(useDraft){
     for(const url of resultUrls)URL.revokeObjectURL(url);
     resultUrls=[];el('results').replaceChildren();progress.hidden=false;progress.value=15;
     status.textContent='Preparo le battute della voce italiana…';
-    const buffers=await createSpeech(audio,scenes);
+    let buffers, usedLightVoice=false;
+    const voice=el('voice').value;
+    try{buffers=await createSpeech(audio,scenes,voice)}
+    catch(error){
+      if(voice.startsWith('it+'))throw error;
+      usedLightVoice=true;
+      status.textContent='Voce neurale non disponibile. Passo alla voce leggera…';
+      buffers=await createSpeech(audio,scenes,voice==='if_sara'?'it+f3':'it+m3');
+    }
+    const render=async (...args)=>{
+      try{return await exportMp4(...args)}
+      catch{
+        return exportVideo(...args);
+      }
+    };
     progress.value=40;status.textContent='Monto il reel con i titoli a tempo. Tieni aperta la scheda.';
-    const reel=await exportVideo('reel',scenes,audio,buffers);
+    const reel=await render('reel',scenes,audio,buffers);
     const extension=blob=>blob.type.startsWith('video/mp4')?'mp4':'webm';
     addResult(reel,'voci-di-cassino-reel.'+extension(reel),'Scarica reel');
     progress.value=80;status.textContent='Esporto la copertina animata…';
-    const cover=await exportVideo('cover',[null]);
+    const cover=await render('cover',[null]);
     addResult(cover,'voci-di-cassino-copertina.'+extension(cover),'Scarica copertina animata');
     draw('cover',null,1);
     const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
     if(png)addResult(png,'voci-di-cassino-copertina.png','Scarica PNG');
-    progress.value=100;status.textContent='Reel, copertina animata e PNG pronti.';
+    progress.value=100;status.textContent='Reel, copertina animata e PNG pronti.'+(usedLightVoice?' Usata la voce leggera.':'')+(extension(reel)==='webm'||extension(cover)==='webm'?' Questo browser ha esportato uno o più video in WebM.':'');
   }catch(error){status.textContent=error.message||'Esportazione non riuscita.'}
   finally{
     if(audio)await audio.close();
